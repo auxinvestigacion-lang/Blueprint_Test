@@ -1,6 +1,6 @@
 blueprint:
-  name: bp_modo_aula v1.3.1
-  description: Cambia el estado de los selectores (input_select) a 'apagado' y 'auto' con reintento y recuperación tras reinicios, evitando reenvíos redundantes.
+  name: bp_modo_aula v1.4
+  description: Cambia el estado de los selectores (input_select) a 'apagado' y 'auto' con reintento periódico y sin reenvíos redundantes ni disparador al inicio.
   domain: automation
   input:
     target_entities:
@@ -63,9 +63,6 @@ triggers:
   - trigger: time_pattern
     minutes: "/5"
     id: trigger_reintento
-  - trigger: homeassistant
-    event: start
-    id: trigger_inicio
 
 conditions:
   - condition: time
@@ -109,13 +106,17 @@ actions:
               - condition: and
                 conditions:
                   - condition: trigger
-                    id:
-                      - trigger_reintento
-                      - trigger_inicio
+                    id: trigger_reintento
                   - condition: template
                     value_template: "{{ 0 <= (ahora_seg - apagado_seg) <= ventana_seg }}"
           - condition: template
-            value_template: "{{ selectores | reject('is_state', 'apagado') | list | count > 0 }}"
+            value_template: >
+              {% set pendientes = selectores
+                 | reject('is_state', 'apagado')
+                 | reject('is_state', 'unavailable')
+                 | reject('is_state', 'unknown')
+                 | list %}
+              {{ pendientes | count > 0 }}
         sequence:
           - action: input_select.select_option
             data:
@@ -129,13 +130,18 @@ actions:
               - condition: and
                 conditions:
                   - condition: trigger
-                    id:
-                      - trigger_reintento
-                      - trigger_inicio
+                    id: trigger_reintento
                   - condition: template
                     value_template: "{{ 0 <= (ahora_seg - auto_seg) <= ventana_seg }}"
           - condition: template
-            value_template: "{{ selectores | reject('is_state', 'auto') | list | count > 0 }}"
+            value_template: >
+              {% set pendientes = selectores
+                 | reject('is_state', 'auto')
+                 | reject('is_state', 'apagado')
+                 | reject('is_state', 'unavailable')
+                 | reject('is_state', 'unknown')
+                 | list %}
+              {{ pendientes | count > 0 }}
         sequence:
           - action: input_select.select_option
             data:
