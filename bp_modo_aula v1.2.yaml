@@ -1,0 +1,144 @@
+blueprint:
+  name: bp_modo_aula v1.3
+  description: Cambia el estado de los selectores (input_select) a 'apagado' y 'auto' con reintento y recuperación tras reinicios, evitando reenvíos redundantes.
+  domain: automation
+  input:
+    target_entities:
+      name: Aulas / Selectores a controlar
+      description: Selecciona las entidades (input_select) o áreas que cambiarán de modo.
+      selector:
+        target:
+          entity:
+            domain: input_select
+    time_turn_off:
+      name: Hora de Apagado
+      description: Hora a la que el modo cambiará a 'apagado'.
+      default: "06:00:00"
+      selector:
+        time: {}
+    time_turn_auto:
+      name: Hora de Modo Auto
+      description: Hora a la que el modo cambiará a 'auto'.
+      default: "15:00:00"
+      selector:
+        time: {}
+    execution_days:
+      name: Días de ejecución
+      description: Selecciona los días de la semana en los que se ejecutará la automatización.
+      default:
+        - mon
+        - tue
+        - wed
+        - thu
+        - fri
+        - sat
+      selector:
+        select:
+          multiple: true
+          mode: list
+          options:
+            - label: Lunes
+              value: mon
+            - label: Martes
+              value: tue
+            - label: Miércoles
+              value: wed
+            - label: Jueves
+              value: thu
+            - label: Viernes
+              value: fri
+            - label: Sábado
+              value: sat
+            - label: Domingo
+              value: sun
+
+mode: restart
+
+triggers:
+  - trigger: time
+    at: !input time_turn_off
+    id: trigger_apagado
+  - trigger: time
+    at: !input time_turn_auto
+    id: trigger_auto
+  - trigger: time_pattern
+    minutes: "/5"
+    id: trigger_reintento
+  - trigger: homeassistant
+    event: start
+    id: trigger_inicio
+
+conditions:
+  - condition: day
+    weekday: !input execution_days
+
+actions:
+  - variables:
+      hora_apagado: !input time_turn_off
+      hora_auto: !input time_turn_auto
+      ahora_seg: "{{ now().hour * 3600 + now().minute * 60 + now().second }}"
+      apagado_seg: "{{ hora_apagado.split(':')[0] | int * 3600 + hora_apagado.split(':')[1] | int * 60 + (hora_apagado.split(':')[2] | int if hora_apagado.split(':') | length > 2 else 0) }}"
+      auto_seg: "{{ hora_auto.split(':')[0] | int * 3600 + hora_auto.split(':')[1] | int * 60 + (hora_auto.split(':')[2] | int if hora_auto.split(':') | length > 2 else 0) }}"
+      ventana_seg: 3600
+      raw_target: !input target_entities
+      direct_entities: >
+        {% set eid = raw_target.entity_id if raw_target is mapping and 'entity_id' in raw_target else [] %}
+        {{ [eid] if eid is string else eid }}
+      area_list: >
+        {% set aid = raw_target.area_id if raw_target is mapping and 'area_id' in raw_target else [] %}
+        {% set aids = [aid] if aid is string else aid %}
+        {% set ns = namespace(ents=[]) %}
+        {% for a in aids %}
+          {% set ns.ents = ns.ents + (area_entities(a) | select('match', '^input_select\\.') | list) %}
+        {% endfor %}
+        {{ ns.ents }}
+      device_list: >
+        {% set did = raw_target.device_id if raw_target is mapping and 'device_id' in raw_target else [] %}
+        {% set dids = [did] if did is string else did %}
+        {% set ns = namespace(ents=[]) %}
+        {% for d in dids %}
+          {% set ns.ents = ns.ents + (device_entities(d) | select('match', '^input_select\\.') | list) %}
+        {% endfor %}
+        {{ ns.ents }}
+      selectores: "{{ (direct_entities + area_list + device_list) | unique | list }}"
+  - choose:
+      - conditions:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: trigger_apagado
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id:
+                      - trigger_reintento
+                      - trigger_inicio
+                  - condition: template
+                    value_template: "{{ 0 <= (ahora_seg - apagado_seg) <= ventana_seg }}"
+          - condition: template
+            value_template: "{{ selectores | reject('is_state', 'apagado') | list | count > 0 }}"
+        sequence:
+          - action: input_select.select_option
+            data:
+              option: "apagado"
+            target: !input target_entities
+      - conditions:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: trigger_auto
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id:
+                      - trigger_reintento
+                      - trigger_inicio
+                  - condition: template
+                    value_template: "{{ 0 <= (ahora_seg - auto_seg) <= ventana_seg }}"
+          - condition: template
+            value_template: "{{ selectores | reject('is_state', 'auto') | list | count > 0 }}"
+        sequence:
+          - action: input_select.select_option
+            data:
+              option: "auto"
+            target: !input target_entities
