@@ -1,6 +1,6 @@
 blueprint:
-  name: bp_modo_aula v1.4
-  description: Cambia el estado de los selectores (input_select) a 'apagado' y 'auto' con reintento periódico y sin reenvíos redundantes ni disparador al inicio.
+  name: bp_modo_aula v1.1
+  description: Cambia el estado de los selectores (input_select) a 'apagado' y 'auto' según dos horarios y días configurables.
   domain: automation
   input:
     target_entities:
@@ -51,97 +51,33 @@ blueprint:
             - label: Domingo
               value: sun
 
-mode: restart
+mode: single
 
 triggers:
-  - trigger: time
+  - platform: time
     at: !input time_turn_off
     id: trigger_apagado
-  - trigger: time
+  - platform: time
     at: !input time_turn_auto
     id: trigger_auto
-  - trigger: time_pattern
-    minutes: "/5"
-    id: trigger_reintento
 
 conditions:
-  - condition: time
+  - condition: day
     weekday: !input execution_days
 
 actions:
-  - variables:
-      hora_apagado: !input time_turn_off
-      hora_auto: !input time_turn_auto
-      ahora_seg: "{{ now().hour * 3600 + now().minute * 60 + now().second }}"
-      apagado_seg: "{{ hora_apagado.split(':')[0] | int * 3600 + hora_apagado.split(':')[1] | int * 60 + (hora_apagado.split(':')[2] | int if hora_apagado.split(':') | length > 2 else 0) }}"
-      auto_seg: "{{ hora_auto.split(':')[0] | int * 3600 + hora_auto.split(':')[1] | int * 60 + (hora_auto.split(':')[2] | int if hora_auto.split(':') | length > 2 else 0) }}"
-      ventana_seg: 3600
-      raw_target: !input target_entities
-      direct_entities: >
-        {% set eid = raw_target.entity_id if raw_target is mapping and 'entity_id' in raw_target else [] %}
-        {{ [eid] if eid is string else eid }}
-      area_list: >
-        {% set aid = raw_target.area_id if raw_target is mapping and 'area_id' in raw_target else [] %}
-        {% set aids = [aid] if aid is string else aid %}
-        {% set ns = namespace(ents=[]) %}
-        {% for a in aids %}
-          {% set ns.ents = ns.ents + (area_entities(a) | select('match', '^input_select\\.') | list) %}
-        {% endfor %}
-        {{ ns.ents }}
-      device_list: >
-        {% set did = raw_target.device_id if raw_target is mapping and 'device_id' in raw_target else [] %}
-        {% set dids = [did] if did is string else did %}
-        {% set ns = namespace(ents=[]) %}
-        {% for d in dids %}
-          {% set ns.ents = ns.ents + (device_entities(d) | select('match', '^input_select\\.') | list) %}
-        {% endfor %}
-        {{ ns.ents }}
-      selectores: "{{ (direct_entities + area_list + device_list) | unique | list }}"
   - choose:
       - conditions:
-          - condition: or
-            conditions:
-              - condition: trigger
-                id: trigger_apagado
-              - condition: and
-                conditions:
-                  - condition: trigger
-                    id: trigger_reintento
-                  - condition: template
-                    value_template: "{{ 0 <= (ahora_seg - apagado_seg) <= ventana_seg }}"
-          - condition: template
-            value_template: >
-              {% set pendientes = selectores
-                 | reject('is_state', 'apagado')
-                 | reject('is_state', 'unavailable')
-                 | reject('is_state', 'unknown')
-                 | list %}
-              {{ pendientes | count > 0 }}
+          - condition: trigger
+            id: trigger_apagado
         sequence:
           - action: input_select.select_option
             data:
               option: "apagado"
             target: !input target_entities
       - conditions:
-          - condition: or
-            conditions:
-              - condition: trigger
-                id: trigger_auto
-              - condition: and
-                conditions:
-                  - condition: trigger
-                    id: trigger_reintento
-                  - condition: template
-                    value_template: "{{ 0 <= (ahora_seg - auto_seg) <= ventana_seg }}"
-          - condition: template
-            value_template: >
-              {% set pendientes = selectores
-                 | reject('is_state', 'auto')
-                 | reject('is_state', 'apagado')
-                 | reject('is_state', 'unavailable')
-                 | reject('is_state', 'unknown')
-                 | list %}
-              {{ pendientes | count > 0 }}
+          - condition: trigger
+            id: trigger_auto
         sequence:
           - action: input_select.select_option
             data:
