@@ -1,5 +1,5 @@
 blueprint:
-  name: bp_modo_aula v1.3
+  name: bp_modo_aula v1.3.1
   description: Cambia el estado de los selectores (input_select) a 'apagado' y 'auto' con reintento y recuperación tras reinicios, evitando reenvíos redundantes.
   domain: automation
   input:
@@ -31,7 +31,6 @@ blueprint:
         - wed
         - thu
         - fri
-        - sat
       selector:
         select:
           multiple: true
@@ -69,7 +68,7 @@ triggers:
     id: trigger_inicio
 
 conditions:
-  - condition: day
+  - condition: time
     weekday: !input execution_days
 
 actions:
